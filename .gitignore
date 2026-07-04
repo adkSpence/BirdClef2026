@@ -1,0 +1,8 @@
+data/
+*.ogg
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.python-version
+.idea/
