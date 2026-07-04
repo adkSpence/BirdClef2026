@@ -13,6 +13,13 @@ Working through the [BirdCLEF+ 2026](https://www.kaggle.com/competitions/birdcle
 
 Audio -> mel-spectrogram -> treat as an image -> CNN-based classifier (transfer learning from an ImageNet-pretrained backbone), trained with attention to class imbalance and the zero-shot classes that have no training examples at all.
 
+## Layout
+
+- `notebooks/` — exploratory work (EDA, visualization). Disposable; not where the real logic lives.
+- `src/birdclef/` — the actual package (dataset, model, training loop) once code stabilizes out of the notebooks.
+- `data/` — competition data, gitignored.
+- `submission/` — final Kaggle inference notebook, assembled from `src/birdclef` once the pipeline works.
+
 ## Setup
 
 ```bash
