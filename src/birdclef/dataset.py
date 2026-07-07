@@ -62,6 +62,7 @@ class BirdClefDataset(Dataset):
         mel_spectrogram = librosa.power_to_db(mel_spectrogram, ref=np.max)
 
         tensor = torch.from_numpy(mel_spectrogram).float()
+        tensor = (tensor - tensor.mean()) / (tensor.std() + 1e-6)  # zero mean, unit variance
         return tensor.unsqueeze(0)  # add channel dim: (n_mels, time) -> (1, n_mels, time)
 
     def __getitem__(self, idx):
