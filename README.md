@@ -2,6 +2,14 @@
 
 Working through the [BirdCLEF+ 2026](https://www.kaggle.com/competitions/birdclef-2026) Kaggle competition: identifying which species (birds, amphibians, mammals, reptiles, insects) are vocalizing in soundscape recordings from the Brazilian Pantanal.
 
+##  Score to beat
+
+The official competition is over, so nothing here counts for anything except to me. Each row has to beat the one above it.
+
+| Model | Private | Public |
+|---|---|---|
+| ResNet18 (baseline, 15 epochs, no domain-shift handling) | 0.74868 | 0.71661 |
+
 ## The problem
 
 - 234 target classes (mostly birds, plus amphibians, insects, mammals, one reptile), heavily imbalanced (some classes have 1 training clip, some ~500).
@@ -16,9 +24,9 @@ Audio -> mel-spectrogram -> treat as an image -> CNN-based classifier (transfer 
 ## Layout
 
 - `notebooks/` — exploratory work (EDA, visualization). Disposable; not where the real logic lives.
-- `src/birdclef/` — the actual package (dataset, model, training loop) once code stabilizes out of the notebooks.
+- `src/birdclef/` — the actual package (dataset, model, training loop), developed and run locally.
 - `data/` — competition data, gitignored.
-- `submission/` — final Kaggle inference notebook, assembled from `src/birdclef` once the pipeline works.
+- `kaggle_kernels/` — scripts pushed to Kaggle to run at scale: `train/` (training kernel), `submit/` (inference/submission kernel), `model_weights/` (trained weights, uploaded as a Kaggle Dataset). Manually kept in sync with `src/birdclef/` — not auto-generated.
 
 ## Setup
 
@@ -30,4 +38,4 @@ Requires a Kaggle API token at `~/.kaggle/access_token` to download competition 
 
 ## Status
 
-Early stage: data exploration and pipeline scaffolding.
+First working submission landed (see score above). Next: tackle domain shift (clean training clips vs. noisy test soundscapes) and try architecture/engineering improvements against the baseline.
