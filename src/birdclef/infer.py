@@ -29,22 +29,36 @@ def sliding_windows(waveform, window_samples=N_SAMPLES):
 
 def predict_soundscape(model, path, class_list, device):
     """
-    Run inference on one full soundscape file. Returns a list of dicts,
-    one per 5-second window: {"row_id": ..., class_1: prob, class_2: prob, ...}
+    Run inference on one full soundscape file. All of the file's windows
+    (~12 for a 60s clip) are stacked into a single batch and run through
+    the model in ONE forward pass, instead of one model call per window --
+    this is the difference between ~7200 tiny GPU calls and ~600 batched
+    ones across a full test set, which matters a lot for staying within
+    the competition's inference time limit.
+
+    Returns a list of dicts, one per 5-second window:
+    {"row_id": ..., class_1: prob, class_2: prob, ...}
     """
     soundscape_id = path.stem
     waveform, _ = librosa.load(path, sr=SR)
 
-    rows = []
+    windows = []
+    end_times = []
+    for window, end_time in sliding_windows(waveform):
+        windows.append(waveform_to_mel_tensor(window))
+        end_times.append(end_time)
+
+    batch = torch.stack(windows).to(device)  # (n_windows, 1, N_MELS, time_frames)
+
     model.eval()
     with torch.no_grad():
-        for window, end_time in sliding_windows(waveform):
-            mel_tensor = waveform_to_mel_tensor(window).unsqueeze(0).to(device)  # add batch dim
-            logits = model(mel_tensor)
-            probs = torch.softmax(logits, dim=1).squeeze(0).cpu().numpy()
+        logits = model(batch)
+        probs = torch.softmax(logits, dim=1).cpu().numpy()  # (n_windows, num_classes)
 
-            row = {"row_id": f"{soundscape_id}_{end_time}"}
-            row.update({label: float(p) for label, p in zip(class_list, probs)})
-            rows.append(row)
+    rows = []
+    for end_time, window_probs in zip(end_times, probs):
+        row = {"row_id": f"{soundscape_id}_{end_time}"}
+        row.update({label: float(p) for label, p in zip(class_list, window_probs)})
+        rows.append(row)
 
     return rows
