@@ -6,3 +6,5 @@ __pycache__/
 .ipynb_checkpoints/
 .python-version
 .idea/
+kaggle_kernels/model_weights/*.pt
+kaggle_kernels/**/checkpoints/
