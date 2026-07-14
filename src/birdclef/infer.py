@@ -53,7 +53,8 @@ def predict_soundscape(model, path, class_list, device):
     model.eval()
     with torch.no_grad():
         logits = model(batch)
-        probs = torch.softmax(logits, dim=1).cpu().numpy()  # (n_windows, num_classes)
+        # Use sigmoid since there could be more than 1 species of bird in a recording
+        probs = torch.sigmoid(logits).cpu().numpy()  # (n_windows, num_classes)
 
     rows = []
     for end_time, window_probs in zip(end_times, probs):

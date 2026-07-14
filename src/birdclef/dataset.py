@@ -6,6 +6,7 @@ import os
 from torch.utils.data import Dataset
 
 from birdclef.audio import SR, N_SAMPLES, waveform_to_mel_tensor
+from birdclef.labels import multi_hot, parse_secondary_labels
 
 
 class BirdClefDataset(Dataset):
@@ -19,9 +20,16 @@ class BirdClefDataset(Dataset):
                N_SAMPLES (data augmentation). If False, crop deterministically
                (e.g. always the first N_SAMPLES / a center window) so eval is
                reproducible.
+
+        Targets are multi-hot vectors (primary_label + secondary_labels),
+        not a single class index -- a clip can genuinely contain more than
+        one audible species, and treating secondary species as "wrong"
+        (as plain single-label classification does) throws away real
+        signal and injects label noise.
         """
         self.df = df.reset_index(drop=True)
         self.audio_dir = Path(audio_dir)
+        self.class_list = class_list
         self.label_to_idx = {label: i for i, label in enumerate(class_list)}
         self.train = train
 
@@ -47,18 +55,49 @@ class BirdClefDataset(Dataset):
         return audio_file
 
     def __getitem__(self, idx):
-        """
-        1. get the row at position idx from self.df
-        2. build the full audio file path from audio_dir + row['filename']
-        3. load + fix-length the waveform (use _load_fixed_length_waveform)
-        4. convert to mel tensor (use waveform_to_mel_tensor)
-        5. look up the integer label from row['primary_label'] using self.label_to_idx
-        6. return (mel_tensor, label_idx)
-        """
         row = self.df.iloc[idx]
         audio_path = os.path.join(self.audio_dir, row['filename'])
         audio = self._load_fixed_length_waveform(audio_path)
-        label_idx = self.label_to_idx[row['primary_label']]
+
+        species = [row['primary_label']] + parse_secondary_labels(row.get('secondary_labels'))
+        target = multi_hot(species, self.label_to_idx, len(self.class_list))
 
         mel_tensor = waveform_to_mel_tensor(audio)
-        return mel_tensor, label_idx
+        return mel_tensor, target
+
+
+class SoundscapeDataset(Dataset):
+    def __init__(self, labels_df, audio_dir, class_list):
+        """
+        labels_df: rows from train_soundscapes_labels.csv, expected columns
+                   filename, start_s, end_s (seconds, already parsed from
+                   HH:MM:SS), species_list (list of species strings).
+        audio_dir: Path to the folder containing train_soundscapes/
+
+        Unlike BirdClefDataset, there is no random cropping here: the label
+        applies to one EXACT time range in the file, so we must extract
+        precisely that window every time, not an arbitrary N_SAMPLES slice.
+        """
+        self.df = labels_df.reset_index(drop=True)
+        self.audio_dir = Path(audio_dir)
+        self.class_list = class_list
+        self.label_to_idx = {label: i for i, label in enumerate(class_list)}
+
+    def __len__(self):
+        return len(self.df)
+
+    def __getitem__(self, idx):
+        row = self.df.iloc[idx]
+        audio_path = os.path.join(self.audio_dir, row['filename'])
+
+        full_waveform, _ = librosa.load(audio_path, sr=SR)
+        start_sample = int(row['start_s'] * SR)
+        end_sample = int(row['end_s'] * SR)
+        window = full_waveform[start_sample:end_sample]
+        if len(window) < N_SAMPLES:
+            window = np.pad(window, (0, N_SAMPLES - len(window)), mode="constant")
+
+        target = multi_hot(row['species_list'], self.label_to_idx, len(self.class_list))
+
+        mel_tensor = waveform_to_mel_tensor(window)
+        return mel_tensor, target
