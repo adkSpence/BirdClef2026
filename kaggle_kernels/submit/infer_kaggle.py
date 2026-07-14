@@ -77,7 +77,9 @@ def predict_soundscape(model, path, class_list, device):
 
     with torch.no_grad():
         logits = model(batch)
-        probs = torch.softmax(logits, dim=1).cpu().numpy()
+        # sigmoid, not softmax: model is trained multi-label (BCEWithLogitsLoss),
+        # so each class's probability is independent, not competing.
+        probs = torch.sigmoid(logits).cpu().numpy()
 
     rows = []
     for end_time, window_probs in zip(end_times, probs):
