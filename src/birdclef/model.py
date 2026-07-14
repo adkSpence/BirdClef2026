@@ -1,5 +1,7 @@
+import timm
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 import torchvision.models as tvm
 
 
@@ -27,6 +29,31 @@ def build_resnet18(num_classes, pretrained=True):
 
     model.fc = nn.Linear(model.fc.in_features, num_classes)
     return model
+
+
+class ViTSmall(nn.Module):
+    def __init__(self, num_classes, pretrained=True, input_size=(224, 224)):
+        """
+        ViT-Small/16, pretrained on ImageNet via timm, adapted for our
+        1-channel spectrograms and class count. timm's create_model handles
+        both adaptations natively (in_chans, num_classes) -- no manual
+        weight-averaging hack needed here, unlike torchvision's resnet18.
+
+        ViT requires a fixed square input (224x224 for this pretrained
+        checkpoint), unlike a CNN's adaptive pooling which accepts any
+        spectrogram shape. We resize inside forward() so the rest of the
+        pipeline (Dataset, training loop) doesn't need to know or care
+        which architecture is consuming its output.
+        """
+        super().__init__()
+        self.base_model = timm.create_model(
+            "vit_small_patch16_224", pretrained=pretrained, num_classes=num_classes, in_chans=1
+        )
+        self.input_size = input_size
+
+    def forward(self, x):
+        x = F.interpolate(x, size=self.input_size, mode="bilinear", align_corners=False)
+        return self.base_model(x)
 
 
 class TinyCNN(nn.Module):

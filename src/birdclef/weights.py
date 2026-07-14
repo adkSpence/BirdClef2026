@@ -1,29 +1,43 @@
+import numpy as np
 import torch
 
+from birdclef.labels import multi_hot, parse_secondary_labels
 
-def compute_class_weights(df, class_list):
+
+def compute_pos_weights(df, class_list, max_weight=20.0):
     """
-    Per-class loss weights using 1/sqrt(count) inverse-frequency weighting,
-    indexed to match class_list order (same order used for label_to_idx).
+    Per-class pos_weight for nn.BCEWithLogitsLoss, using primary_label +
+    secondary_labels together (multi-label counts, not single-label).
 
-    Classes with zero training examples get a placeholder weight of 1.0 --
-    since they never appear as a target, their weight is never actually
-    used by CrossEntropyLoss, but we still need a valid (non-inf) number
-    in the tensor.
+    pos_weight semantics differ from CrossEntropyLoss's per-example weight:
+    pos_weight=1.0 is neutral; values >1 make the loss penalize a MISSED
+    positive of that class more heavily, which is what we want for rare
+    classes (raise recall on species we rarely see). The natural formula is
+    num_negative / num_positive per class, dampened with sqrt (same reasoning
+    as before -- a class with 1-2 positives would otherwise get an extreme,
+    training-destabilizing weight) and capped at max_weight as a hard safety
+    limit.
 
-    Weights are normalized to have mean 1.0, so the overall loss scale
-    stays comparable to unweighted training (only the *relative* per-class
-    emphasis changes).
+    Classes with zero positive examples get a placeholder pos_weight of 1.0
+    -- they never appear as a positive target, so this value is never
+    actually used, but BCEWithLogitsLoss still needs a finite number here.
     """
-    counts = df["primary_label"].value_counts()
-    weights = []
-    for label in class_list:
-        count = counts.get(label, 0)
+    label_to_idx = {label: i for i, label in enumerate(class_list)}
+    num_classes = len(class_list)
+    pos_counts = np.zeros(num_classes, dtype=np.float64)
+
+    for _, row in df.iterrows():
+        species = [row["primary_label"]] + parse_secondary_labels(row.get("secondary_labels"))
+        pos_counts += multi_hot(species, label_to_idx, num_classes)
+
+    total = len(df)
+    pos_weights = []
+    for count in pos_counts:
         if count == 0:
-            weights.append(1.0)
+            pos_weights.append(1.0)
         else:
-            weights.append(1.0 / (count ** 0.5))
+            neg_count = total - count
+            weight = (neg_count / count) ** 0.5
+            pos_weights.append(min(weight, max_weight))
 
-    weights = torch.tensor(weights, dtype=torch.float32)
-    weights = weights / weights.mean()
-    return weights
+    return torch.tensor(pos_weights, dtype=torch.float32)
