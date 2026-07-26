@@ -4,6 +4,15 @@ import torch.nn as nn
 import torch.nn.functional as F
 import torchvision.models as tvm
 
+# Architectures that timm can create with in_chans=1 and num_classes set
+# directly -- no manual conv1 surgery needed (unlike torchvision ResNet).
+TIMM_ARCHS = {
+    # BirdCLEF-favored CNN backbones, sorted by parameter count.
+    "efficientnetv2_s": "tf_efficientnetv2_s.in21k_ft_in1k",
+    "convnext_tiny": "convnext_tiny.fb_in22k_ft_in1k",
+    "eca_nfnet_l0": "eca_nfnet_l0",
+}
+
 
 def build_resnet18(num_classes, pretrained=True):
     """
@@ -29,6 +38,40 @@ def build_resnet18(num_classes, pretrained=True):
 
     model.fc = nn.Linear(model.fc.in_features, num_classes)
     return model
+
+
+class TimmWrapper(nn.Module):
+    """
+    Wrap any timm backbone for our 1-channel, fixed-size spectrogram input.
+
+    timm's create_model handles in_chans and num_classes natively, so unlike
+    torchvision's resnet18 we don't need manual conv1 weight-averaging. We do
+    need to resize the spectrogram to the backbone's expected square input
+    (e.g. 384x384 for tf_efficientnetv2_s) since CNN backbones from timm are
+    typically trained at a fixed resolution and don't adaptive-pool as
+    gracefully across arbitrary aspect ratios.
+    """
+
+    def __init__(self, arch_key, num_classes, pretrained=True, input_size=None):
+        super().__init__()
+        if arch_key not in TIMM_ARCHS:
+            raise ValueError(
+                f"unknown arch '{arch_key}'. Choices: {sorted(TIMM_ARCHS)}"
+            )
+        model_name = TIMM_ARCHS[arch_key]
+        self.base_model = timm.create_model(
+            model_name, pretrained=pretrained, num_classes=num_classes, in_chans=1
+        )
+        # Resolve default input size from the model config if not provided.
+        if input_size is None:
+            cfg = getattr(self.base_model, "default_cfg", {}) or {}
+            input_size = cfg.get("input_size", (3, 384, 384))
+        # timm reports input_size as (channels, H, W); keep H=W.
+        self.input_size = (input_size[1], input_size[2])
+
+    def forward(self, x):
+        x = F.interpolate(x, size=self.input_size, mode="bilinear", align_corners=False)
+        return self.base_model(x)
 
 
 class ViTSmall(nn.Module):
@@ -78,3 +121,20 @@ class TinyCNN(nn.Module):
         x = self.features(x)          # (batch, 64, 1, 1)
         x = x.flatten(1)              # (batch, 64)
         return self.classifier(x)     # (batch, num_classes) -- raw logits
+
+
+def build_model(arch, num_classes, pretrained=True):
+    """
+    Factory that dispatches to the right constructor by arch name.
+    Used by train.py / infer.py / kaggle kernels so there's one place
+    that knows the mapping from string -> nn.Module.
+    """
+    if arch == "resnet18":
+        return build_resnet18(num_classes, pretrained=pretrained)
+    if arch == "vit_small":
+        return ViTSmall(num_classes, pretrained=pretrained)
+    if arch in TIMM_ARCHS:
+        return TimmWrapper(arch, num_classes, pretrained=pretrained)
+    raise ValueError(
+        f"unknown arch '{arch}'. Choices: resnet18, vit_small, {sorted(TIMM_ARCHS)}"
+    )

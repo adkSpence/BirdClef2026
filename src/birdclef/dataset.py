@@ -5,12 +5,13 @@ import numpy as np
 import os
 from torch.utils.data import Dataset
 
+from birdclef.augment import spec_augment
 from birdclef.audio import SR, N_SAMPLES, waveform_to_mel_tensor
 from birdclef.labels import multi_hot, parse_secondary_labels
 
 
 class BirdClefDataset(Dataset):
-    def __init__(self, df, audio_dir, class_list, train=True):
+    def __init__(self, df, audio_dir, class_list, train=True, spec_aug=False):
         """
         df: pandas DataFrame, subset of train.csv rows for this split
         audio_dir: Path to the folder containing train_audio/
@@ -20,6 +21,10 @@ class BirdClefDataset(Dataset):
                N_SAMPLES (data augmentation). If False, crop deterministically
                (e.g. always the first N_SAMPLES / a center window) so eval is
                reproducible.
+        spec_aug: if True, apply SpecAugment (time/freq masking) to the mel
+                  spectrogram. Should only be True for the training split;
+                  val/eval must see the unmasked spectrogram so scores are
+                  comparable and reproducible.
 
         Targets are multi-hot vectors (primary_label + secondary_labels),
         not a single class index -- a clip can genuinely contain more than
@@ -32,6 +37,7 @@ class BirdClefDataset(Dataset):
         self.class_list = class_list
         self.label_to_idx = {label: i for i, label in enumerate(class_list)}
         self.train = train
+        self.spec_aug = spec_aug
 
     def __len__(self):
         return len(self.df)
@@ -63,6 +69,8 @@ class BirdClefDataset(Dataset):
         target = multi_hot(species, self.label_to_idx, len(self.class_list))
 
         mel_tensor = waveform_to_mel_tensor(audio)
+        if self.spec_aug:
+            mel_tensor = spec_augment(mel_tensor)
         return mel_tensor, target
 
 
